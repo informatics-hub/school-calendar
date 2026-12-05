@@ -30,7 +30,7 @@
 - 등록과 수정에는 커뮤니티에서 안내한 모임 코드가 필요합니다. 다른 기기에서는 '내 등록 찾기'에서 학교를 골라 자기 등록을 고치고, 인사이동이 있으면 '학교 옮기기'로 직접 학교를 바꿉니다.
 - 등록 검색에 없는 학교(나이스가 각종학교로 분류하는 온라인학교 등)는 [corrections/schools.csv](corrections/schools.csv)에 더합니다.
 - 지도의 학교 점이나 시군구 학교 목록을 누르면 학교 정보 창이 열립니다. 학년별 학급 수와 학년·학기별 정보 계열 과목(나이스 시간표 한 주에서 계산한 반 평균 주당 시간)을 보여 줍니다.
-- 커뮤니티 학교 정보는 GitHub Actions가 매일 03:30(KST) 나이스(학교기본정보, 학급정보, 시간표)에서 받아 `data/profiles/`에 저장합니다. 등록 첫 주(2026-12-11까지)에는 `quick-loop.yml`이 5분마다 `profiles --new`로 새로 등록한 학교만 받습니다. GitHub 예약 실행은 늦어지거나 빠질 수 있어서, 이 작업은 끝날 때 자기 자신을 다시 실행해 이어 갑니다. 끊기면 `gh workflow run quick-loop.yml`로 다시 시작합니다. 기간은 두 워크플로의 `QUICK_UNTIL`로 정합니다. `python3 scripts/school_calendar.py profiles --school <학교 코드>`로 한 학교만 시험할 수 있습니다.
+- 커뮤니티 학교 정보는 GitHub Actions가 매일 03:30(KST) 나이스(학교기본정보, 학급정보, 시간표)에서 받아 `data/profiles/`에 저장합니다. 월요일에는 같은 실행에서 전국 학사일정도 먼저 받습니다. 자동 실행은 하루 한 번만 합니다(자동 커밋이 잦으면 GitHub가 조직을 막을 수 있습니다). `python3 scripts/school_calendar.py profiles --school <학교 코드>`로 한 학교만 시험할 수 있습니다.
 
 ## 데이터
 
