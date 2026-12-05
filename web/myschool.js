@@ -138,7 +138,7 @@
       + `<h3>${esc(info.name)}</h3><p class="ms-where">${esc(String(m.region || info.sigungu))}</p>`
       + (rows ? `<ol class="ms-list">${rows}</ol>` : `<p class="ms-empty">이 학년도에 분류된 고사·방학 일정이 아직 없습니다.</p>`)
       + `</div></div>`
-      + `<div class="ms-foot"><span class="ms-brand"><i></i>함께 자라기 커뮤니티 허브 · informatic-hub.github.io/school-calendar</span>${link}</div>`;
+      + `<div class="ms-foot"><span class="ms-brand"><i></i>함께 자라기 커뮤니티 허브 · informatics-hub.github.io/school-calendar</span>${link}</div>`;
     return info;
   }
 
