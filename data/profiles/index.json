@@ -1038,5 +1038,125 @@
   "sido": "경기도",
   "sigungu": "성남시",
   "course": "고등학교"
+ },
+ {
+  "code": "7010563",
+  "name": "경인고등학교",
+  "office": "B10",
+  "sido": "서울특별시",
+  "sigungu": "구로구",
+  "course": "고등학교"
+ },
+ {
+  "code": "7010067",
+  "name": "광양고등학교",
+  "office": "B10",
+  "sido": "서울특별시",
+  "sigungu": "광진구",
+  "course": "고등학교"
+ },
+ {
+  "code": "7591011",
+  "name": "충현중학교",
+  "office": "J10",
+  "sido": "경기도",
+  "sigungu": "광명시",
+  "course": "중학교"
+ },
+ {
+  "code": "7531604",
+  "name": "다율고등학교",
+  "office": "J10",
+  "sido": "경기도",
+  "sigungu": "파주시",
+  "course": "고등학교"
+ },
+ {
+  "code": "7530982",
+  "name": "운산고등학교",
+  "office": "J10",
+  "sido": "경기도",
+  "sigungu": "광명시",
+  "course": "고등학교"
+ },
+ {
+  "code": "8392073",
+  "name": "봉서중학교",
+  "office": "P10",
+  "sido": "전북특별자치도",
+  "sigungu": "완주군",
+  "course": "중학교"
+ },
+ {
+  "code": "7652121",
+  "name": "진건중학교",
+  "office": "J10",
+  "sido": "경기도",
+  "sigungu": "남양주시",
+  "course": "중학교"
+ },
+ {
+  "code": "7771202",
+  "name": "나래중학교",
+  "office": "J10",
+  "sido": "경기도",
+  "sigungu": "김포시",
+  "course": "중학교"
+ },
+ {
+  "code": "8201006",
+  "name": "금산중학교",
+  "office": "N10",
+  "sido": "충청남도",
+  "sigungu": "금산군",
+  "course": "중학교"
+ },
+ {
+  "code": "7530889",
+  "name": "의왕고등학교",
+  "office": "J10",
+  "sido": "경기도",
+  "sigungu": "의왕시",
+  "course": "고등학교"
+ },
+ {
+  "code": "7010146",
+  "name": "대진고등학교",
+  "office": "B10",
+  "sido": "서울특별시",
+  "sigungu": "노원구",
+  "course": "고등학교"
+ },
+ {
+  "code": "7310373",
+  "name": "인천송천고등학교",
+  "office": "E10",
+  "sido": "인천광역시",
+  "sigungu": "남동구",
+  "course": "고등학교"
+ },
+ {
+  "code": "8140266",
+  "name": "설화고등학교",
+  "office": "N10",
+  "sido": "충청남도",
+  "sigungu": "아산시",
+  "course": "고등학교"
+ },
+ {
+  "code": "7530096",
+  "name": "안성고등학교",
+  "office": "J10",
+  "sido": "경기도",
+  "sigungu": "안성시",
+  "course": "고등학교"
+ },
+ {
+  "code": "9091210",
+  "name": "수남중학교",
+  "office": "S10",
+  "sido": "경상남도",
+  "sigungu": "김해시",
+  "course": "중학교"
  }
 ]
