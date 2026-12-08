@@ -8,8 +8,10 @@ on:
     # 매일 03:30 KST: 회원 목록이 바뀌었으면 화면만 다시 배포한다(나이스 대량 호출과 자동 커밋 없음).
     # 월요일에는 그 앞에 전국 학사일정도 받는다. 자동 커밋이 잦으면 GitHub가 조직을 막을 수 있다(2026-12-05).
     - cron: "30 18 * * *"
-    # 6월·10월 16일 02:00 KST: 전국 중·고등학교 학교 정보(학급 수, 시간표). 학기마다 한 번.
-    - cron: "0 17 15 6,10 *"
+    # 전국 중·고등학교 학교 정보(학급 수, 시간표). 학기마다 한 번, 기준일(3월 14일·9월 14일) 뒤 네 주가 지난 다음:
+    # 4월 15일 02:00 KST, 10월 16일 02:00 KST
+    - cron: "0 17 14 4 *"
+    - cron: "0 17 15 10 *"
   workflow_dispatch:
     inputs:
       task:
@@ -108,7 +110,7 @@ jobs:
 
   # ---- 전국 학교 정보(학기마다 한 번): 교육청마다 나눠 받고, 릴리스 파일 하나로 묶는다 ----
   offices:
-    if: (github.event_name == 'schedule' && github.event.schedule == '0 17 15 6,10 *') || (github.event_name == 'workflow_dispatch' && inputs.task == '전국 학교 정보')
+    if: (github.event_name == 'schedule' && github.event.schedule != '30 18 * * *') || (github.event_name == 'workflow_dispatch' && inputs.task == '전국 학교 정보')
     runs-on: ubuntu-latest
     outputs:
       list: ${{ steps.o.outputs.list }}

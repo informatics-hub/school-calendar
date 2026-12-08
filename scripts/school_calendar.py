@@ -670,7 +670,7 @@ def build_profile(r: dict, year: int) -> dict:
     endpoint = "misTimetable" if r["course"] == "중학교" else "hisTimetable"
     t = today()
     cur = {}
-    for sem, start in ((1, dt.date(year, 5, 11)), (2, dt.date(year, 9, 14))):
+    for sem, start in ((1, dt.date(year, 3, 14)), (2, dt.date(year, 9, 14))):   # 학기마다 이 날 뒤 네 주에서 고른다
         monday = next_monday(start)
         best = None   # 후보 네 주 가운데 수업이 다 차 있고 행사가 가장 적은 주
         for k in range(4):
