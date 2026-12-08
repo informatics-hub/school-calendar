@@ -5,6 +5,9 @@
   python scripts/school_calendar.py fetch --year 2026 --school 7010073        # 학교 하나(인증키 없어도 됨)
   python scripts/school_calendar.py fetch --year 2026 --watch                 # watch.csv의 학교들(인증키 없어도 됨)
   python scripts/school_calendar.py derive --year 2026                        # rows → events
+  python scripts/school_calendar.py profiles --school 7010073                 # 학교 하나의 학급 수와 편성 과목
+  python scripts/school_calendar.py profiles --all --office B10               # 전국(교육청 단위) 학교 정보(인증키 필요)
+  python scripts/school_calendar.py profiles                                  # 파일이 없는 회원 학교만
   python scripts/school_calendar.py site --out _site                          # 웹 데이터와 페이지 생성
   python scripts/school_calendar.py check                                     # 형식 검사
 
@@ -501,7 +504,7 @@ def check_tables(errs: list[str]) -> None:
             errs.append(f"{where}: reason(이유)을 적어 주세요")
         if not r["github"].strip():
             errs.append(f"{where}: github(고친 사람의 GitHub 아이디)를 적어 주세요")
-    # 검토를 돕도록 회원 학교 시간표의 과목 이름이 어떻게 나뉘는지 보여 준다
+    # 검토를 돕도록 학교 시간표(릴리스에서 받은 학교 정보)의 과목 이름이 어떻게 나뉘는지 보여 준다
     names = set()
     for f in PROFILES.glob("*.json"):
         x = json.loads(f.read_text(encoding="utf-8"))
@@ -510,7 +513,7 @@ def check_tables(errs: list[str]) -> None:
     rule = {a: [r["word"] for r in rows if r["action"] == a] for a in ("include", "exclude")}
     hit = sorted(n for n in names if any(w in n for w in rule["include"]))
     out = [n for n in hit if any(w in n for w in rule["exclude"])]
-    print(f"정보 계열 과목: 회원 학교 시간표의 과목 이름 {len(hit) - len(out)}개. include 낱말이 있지만 빼는 과목 {len(out)}개: {', '.join(out)}")
+    print(f"정보 계열 과목: 학교 시간표의 과목 이름 {len(hit) - len(out)}개. include 낱말이 있지만 빼는 과목 {len(out)}개: {', '.join(out)}")
 
     p = ROOT / "corrections" / "schools.csv"
     rows, seen = read_csv(p), set()
@@ -694,55 +697,69 @@ def build_profile(r: dict, year: int) -> dict:
     }
 
 
+def member_rows(look: dict) -> list[dict]:
+    """회원 학교 지도에 등록된 학교(해외 제외)를 학교 행으로 바꾼다. 찾지 못한 학교는 알린다."""
+    rows = []
+    for name, region in member_schools():
+        if region.split(" ")[0] == "해외":   # 해외 학교는 나이스에 없다
+            continue
+        sg = " ".join(region.split(" ")[1:])
+        r = look.get((name, sg)) or look.get((name, ""))
+        if r:
+            rows.append(r)
+        else:
+            print(f"  학교를 찾지 못했습니다: {name} {region}", file=sys.stderr)
+    return rows
+
+
 def cmd_profiles(a) -> int:
+    """학교 정보 받기. 파일만 쓰고, 목록(index.json)과 요약(info.json)은 site가 만든다.
+    --all: 전국 중·고등학교(학기마다 한 번, Actions가 결과를 저장소가 아닌 릴리스 파일로 보관한다)
+    기본: 회원 학교 가운데 아직 파일이 없는 학교만(전국 자료에 없는 학교, 전국 수집 전)"""
     year = a.year or school_year_of(today())
     look = school_lookup(year)
-    targets = []
-    if a.school:
-        rows = {r["school_code"]: r for r in look.values()}
-        targets = [rows[c] for c in a.school if c in rows]
-    else:
-        for name, region in member_schools():
-            if region.split(" ")[0] == "해외":   # 해외 학교는 나이스에 없다
-                continue
-            sg = " ".join(region.split(" ")[1:])
-            r = look.get((name, sg)) or look.get((name, ""))
-            if r:
-                targets.append(r)
-            else:
-                print(f"  학교를 찾지 못했습니다: {name} {region}", file=sys.stderr)
+    by_code = {r["school_code"]: r for r in look.values()}
     PROFILES.mkdir(parents=True, exist_ok=True)
-    index = []
-    if a.new:
-        # 새로 등록한 학교만: 목록에 없거나 파일이 없는 학교만 나이스에서 받고, 등록이 지워진 학교는 목록에서 뺀다.
-        idx = PROFILES / "index.json"
-        old = json.loads(idx.read_text(encoding="utf-8")) if idx.exists() else []
-        want = {r["school_code"] for r in targets}
-        index = [x for x in old if x["code"] in want and (PROFILES / f"{x['code']}.json").exists()]
-        have = {x["code"] for x in index}
-        dropped = len(old) - len(index)
-        targets = [r for r in targets if r["school_code"] not in have]
-        if not targets and not dropped:
-            print("새로 등록한 학교 없음")
+    if a.school:
+        targets = [by_code[c] for c in a.school if c in by_code]
+    elif a.all:
+        if not KEY:
+            raise SystemExit("전국 수집에는 NEIS_API_KEY가 필요합니다.")
+        targets = [r for r in by_code.values() if not a.office or r["office_code"] in a.office]
+    else:
+        seen, targets = set(), []
+        for r in member_rows(look):
+            if r["school_code"] not in seen and not (PROFILES / f"{r['school_code']}.json").exists():
+                seen.add(r["school_code"])
+                targets.append(r)
+        if not targets:
+            print("새로 받을 회원 학교 없음(모두 전국 자료에 있음)")
             return 0
-    for r in targets:
-        try:
-            p = build_profile(r, year)
-        except Exception as e:  # noqa: BLE001
-            print(f"  실패 {r['school_code']} {r['name']}: {e}", file=sys.stderr)
-            old = PROFILES / f"{r['school_code']}.json"
-            if not old.exists():
-                continue
-            p = json.loads(old.read_text(encoding="utf-8"))
-        (PROFILES / f"{r['school_code']}.json").write_text(json.dumps(p, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        index.append({"code": p["code"], "name": p["name"], "office": p["office"], "sido": r.get("sido", ""), "sigungu": r.get("sigungu", ""),
-                      "course": p["course"]})
-        print(f"  {p['name']}: 학급 {sum(p['classes'].values())}개, 편성 {', '.join(p['curriculum']) or '없음'}학기", flush=True)
-    if not a.school:   # 회원 학교 전체(또는 새 학교)를 다룰 때만 목록을 바꾼다
-        (PROFILES / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"회원 학교 정보 {len(index)}곳")
-    return 0
+    print(f"학교 정보 받기: {len(targets)}곳", flush=True)
+    done, failed = 0, 0
 
+    def one(r):
+        return build_profile(r, year)
+
+    # 학교 네 곳씩 동시에 받는다(학사일정 수집과 같은 정도)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = {pool.submit(one, r): r for r in targets}
+        for i, f in enumerate(as_completed(futs), 1):
+            r = futs[f]
+            try:
+                p = f.result()
+            except Exception as e:  # noqa: BLE001 — 실패한 학교는 지난 파일을 그대로 둔다
+                failed += 1
+                print(f"  실패 {r['school_code']} {r['name']}: {e}", file=sys.stderr)
+                continue
+            (PROFILES / f"{r['school_code']}.json").write_text(json.dumps(p, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            done += 1
+            if len(targets) <= 20:
+                print(f"  {p['name']}: 학급 {sum(p['classes'].values())}개, 편성 {', '.join(p['curriculum']) or '없음'}학기", flush=True)
+            elif i % 100 == 0:
+                print(f"  {i}/{len(targets)}", flush=True)
+    print(f"학교 정보 {done}곳 저장, 실패 {failed}곳")
+    return 0
 
 
 # 정보 계열 과목: 이름에 include 낱말이 하나라도 있고 exclude 낱말이 하나도 없는 과목.
@@ -770,16 +787,24 @@ def info_of(p: dict) -> dict:
     return out
 
 
-def info_summary() -> list[dict]:
-    """회원 학교 전체의 정보 교육과정 요약(대시보드가 사용한다)"""
-    idx = PROFILES / "index.json"
-    rows = json.loads(idx.read_text(encoding="utf-8")) if idx.exists() else []
+def school_regions() -> dict:
+    """학교 코드 → 학교 행(시도, 시군구). 최근 학년도를 앞에 둔다."""
+    out = {}
+    for y in sorted(data_years(), reverse=True):
+        for r in school_lookup(y).values():
+            out.setdefault(r["school_code"], r)
+    return out
+
+
+def info_summary(codes: list[str], regions: dict) -> list[dict]:
+    """회원 학교의 정보 교육과정 요약(교육과정 현황 화면이 사용한다). 전국 자료 가운데 회원 학교만 담아 작게 만든다."""
     out = []
-    for r in rows:
-        f = PROFILES / f"{r['code']}.json"
+    for code in codes:
+        f = PROFILES / f"{code}.json"
         if not f.exists():
             continue
         p = json.loads(f.read_text(encoding="utf-8"))
+        r = regions.get(code, {})
         out.append({"code": p["code"], "name": p["name"], "sido": r.get("sido", ""), "sigungu": r.get("sigungu", ""),
                     "course": p["course"], "hs": (p.get("info") or {}).get("type", ""), "year": p["year"], "classes": p["classes"], "info": info_of(p),
                     "weeks": {s: c["week"] for s, c in (p.get("curriculum") or {}).items()},
@@ -829,9 +854,27 @@ def cmd_site(a) -> int:
         index["years"][y] = offices
     (out / "data" / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
     if PROFILES.exists():
-        shutil.copytree(PROFILES, out / "data" / "profiles", dirs_exist_ok=True)
-        (out / "data" / "profiles" / "info.json").write_text(json.dumps(info_summary(), ensure_ascii=False, separators=(",", ":")),
-                                                             encoding="utf-8")
+        # 학교 정보 창은 누른 학교 파일 하나만 받으므로 전국 파일을 모두 올린다(새 회원도 등록하자마자 보인다).
+        prof = out / "data" / "profiles"
+        prof.mkdir(parents=True, exist_ok=True)
+        regions, pindex = school_regions(), []
+        for f in sorted(PROFILES.glob("*.json")):
+            if f.stem in ("index", "info"):
+                continue
+            shutil.copy2(f, prof / f.name)
+            p = json.loads(f.read_text(encoding="utf-8"))
+            r = regions.get(p["code"], {})
+            pindex.append({"code": p["code"], "name": p["name"], "office": p["office"], "sido": r.get("sido", ""),
+                          "sigungu": r.get("sigungu", ""), "course": p["course"]})
+        (prof / "index.json").write_text(json.dumps(pindex, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        # 교육과정 현황은 회원 학교만 모은 작은 요약을 읽는다
+        if a.no_members:
+            codes = [x["code"] for x in pindex]
+        else:
+            codes = list(dict.fromkeys(r["school_code"] for r in member_rows(school_lookup(school_year_of(today())))))
+        info = info_summary(codes, regions)
+        (prof / "info.json").write_text(json.dumps(info, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"학교 정보: 전국 {len(pindex)}곳, 교육과정 현황(회원 학교) {len(info)}곳")
     (out / ".nojekyll").write_text("", encoding="utf-8")
     print(f"생성 완료: {out} (학년도 {', '.join(map(str, index['years']))})")
     return 0
@@ -847,16 +890,18 @@ def main() -> int:
     f.add_argument("--watch", action="store_true")
     f.add_argument("--course", action="append", help="학교급(고등학교, 중학교). 여러 번 줄 수 있다. 기본은 고등학교")
     f.set_defaults(fn=cmd_fetch)
-    pr = sub.add_parser("profiles", help="회원 학교의 학급 수와 편성 과목")
+    pr = sub.add_parser("profiles", help="학교의 학급 수와 편성 과목(기본: 파일이 없는 회원 학교만)")
     pr.add_argument("--year", type=int)
-    pr.add_argument("--school", action="append", help="학교 코드(시험용). 주면 목록 파일은 바꾸지 않는다")
-    pr.add_argument("--new", action="store_true", help="새로 등록한 학교만 받는다(이미 받은 학교는 다시 받지 않는다)")
+    pr.add_argument("--school", action="append", help="학교 코드(시험용)")
+    pr.add_argument("--all", action="store_true", help="전국 중·고등학교(인증키 필요, 학기마다 한 번)")
+    pr.add_argument("--office", action="append", help="--all과 함께: 이 교육청만")
     pr.set_defaults(fn=cmd_profiles)
     g = sub.add_parser("derive")
     g.add_argument("--year", type=int, action="append")
     g.set_defaults(fn=cmd_derive)
     s = sub.add_parser("site")
     s.add_argument("--out", default="_site")
+    s.add_argument("--no-members", action="store_true", help="회원 목록을 받지 않고 있는 학교 정보를 모두 교육과정 현황에 넣는다(인터넷 없이 시험할 때)")
     s.set_defaults(fn=cmd_site)
     c = sub.add_parser("check")
     c.set_defaults(fn=cmd_check)

@@ -5,24 +5,27 @@ on:
   push:
     branches: [main]
   schedule:
-    # 하루 한 번만 실행한다. 매일 03:30 KST에 회원 학교 정보(학급 수, 편성 과목)를 다시 받고,
+    # 매일 03:30 KST: 회원 목록이 바뀌었으면 화면만 다시 배포한다(나이스 대량 호출과 자동 커밋 없음).
     # 월요일에는 그 앞에 전국 학사일정도 받는다. 자동 커밋이 잦으면 GitHub가 조직을 막을 수 있다(2026-12-05).
     - cron: "30 18 * * *"
+    # 6월·10월 16일 02:00 KST: 전국 중·고등학교 학교 정보(학급 수, 시간표). 학기마다 한 번.
+    - cron: "0 17 15 6,10 *"
   workflow_dispatch:
     inputs:
+      task:
+        description: "할 일"
+        type: choice
+        options: [학사일정, 전국 학교 정보, 화면만 배포]
+        default: 학사일정
       years:
-        description: "학년도(여러 개는 공백으로). 비우면 현재 학년도"
+        description: "학사일정: 학년도(여러 개는 공백으로). 비우면 현재 학년도"
         required: false
       offices:
         description: "교육청 코드(여러 개는 공백으로). 비우면 전국. 인증키가 있을 때만"
         required: false
       courses:
-        description: "학교급(여러 개는 공백으로). 비우면 고등학교 중학교"
+        description: "학사일정: 학교급(여러 개는 공백으로). 비우면 고등학교 중학교"
         required: false
-      only_profiles:
-        description: "회원 학교 정보만 받기(전국 학사일정은 받지 않음)"
-        type: boolean
-        default: false
 
 
 # 화면 코드 반영(push)은 데이터 받기(예약·수동 실행)와 따로 줄을 선다. 매일 전체 갱신이 30분 넘게 걸려도 화면 수정은 바로 배포된다.
@@ -31,12 +34,20 @@ concurrency:
   group: calendar-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.event_name || 'data' }}
   cancel-in-progress: false
 
+# 학교 정보(data/profiles)는 저장소에 커밋하지 않고 릴리스 profiles-data의 profiles.tar.gz 하나로 보관한다.
+env:
+  PROFILES_TAG: profiles-data
+
 jobs:
   check:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: 학교 정보 받기(검사에서 과목 이름을 보여 주려고)
+        run: gh release download "$PROFILES_TAG" -p profiles.tar.gz -O - | tar xz -C data || echo "학교 정보 릴리스 없음"
       - run: python3 scripts/school_calendar.py check
       - name: 바뀐 파일 확인
         run: |
@@ -45,7 +56,7 @@ jobs:
           if [ -n "$other" ]; then echo "::warning::corrections/ 밖의 파일이 바뀌었습니다. 관리자 확인이 필요합니다(오류가 아닙니다. CONTRIBUTING.md의 PR 설명 항목을 적어 주세요):"; echo "$other"; fi
 
   update:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.only_profiles)
+    if: (github.event_name == 'schedule' && github.event.schedule == '30 18 * * *') || (github.event_name == 'workflow_dispatch' && inputs.task == '학사일정')
     runs-on: ubuntu-latest
     timeout-minutes: 340
     permissions:
@@ -95,43 +106,79 @@ jobs:
           git pull --rebase origin main   # 수집하는 동안 main에 다른 커밋이 올라와도 밀어 넣을 수 있게
           git push
 
-  profiles:
-    needs: [update]
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (needs.update.result == 'success' || needs.update.result == 'skipped')
+  # ---- 전국 학교 정보(학기마다 한 번): 교육청마다 나눠 받고, 릴리스 파일 하나로 묶는다 ----
+  offices:
+    if: (github.event_name == 'schedule' && github.event.schedule == '0 17 15 6,10 *') || (github.event_name == 'workflow_dispatch' && inputs.task == '전국 학교 정보')
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    outputs:
+      list: ${{ steps.o.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: o
+        run: |
+          offices="${{ inputs.offices }}"
+          [ -z "$offices" ] && offices=$(python3 -c "import json;print(' '.join(json.load(open('schema/schema.json'))['offices']))")
+          echo "list=$(python3 -c "import json,sys;print(json.dumps(sys.argv[1:]))" $offices)" >> "$GITHUB_OUTPUT"
+
+  profiles_all:
+    needs: [offices]
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 6   # 나이스에 한꺼번에 몰리지 않게
+      matrix:
+        office: ${{ fromJSON(needs.offices.outputs.list) }}
+    env:
+      NEIS_API_KEY: ${{ secrets.NEIS_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/school_calendar.py profiles --all --office ${{ matrix.office }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: profiles-${{ matrix.office }}
+          path: data/profiles
+          retention-days: 3
+
+  publish:
+    needs: [profiles_all]
+    if: always() && needs.profiles_all.result != 'skipped' && needs.profiles_all.result != 'cancelled'
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      NEIS_API_KEY: ${{ secrets.NEIS_API_KEY }}
-    outputs:
-      changed: ${{ steps.save.outputs.changed }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
-      - name: 회원 학교 정보 받기
-        run: python3 scripts/school_calendar.py profiles
-      - name: 저장
-        id: save
+      - name: 지난 학교 정보 위에 새로 받은 것을 덮는다(실패한 학교는 지난 자료를 그대로 둔다)
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/profiles
-          if git diff --cached --quiet; then echo "바뀐 학교 정보 없음"; echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-          git commit -m "회원 학교 정보 갱신 $(TZ=Asia/Seoul date '+%F %H:%M')"
-          git pull --rebase origin main
-          git push
-          echo "changed=true" >> "$GITHUB_OUTPUT"
+          gh release download "$PROFILES_TAG" -p profiles.tar.gz -O - | tar xz -C data || echo "지난 학교 정보 없음"
+          mkdir -p data/profiles
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: profiles-*
+          path: data/profiles
+          merge-multiple: true
+      - name: 릴리스 파일로 저장(저장소에는 커밋하지 않는다)
+        run: |
+          rm -f data/profiles/index.json data/profiles/info.json
+          n=$(ls data/profiles/*.json | wc -l); echo "학교 정보 $n곳"
+          tar czf profiles.tar.gz -C data profiles
+          gh release view "$PROFILES_TAG" >/dev/null 2>&1 || gh release create "$PROFILES_TAG" --latest=false --title "학교 정보(자동)" \
+            --notes "전국 중·고등학교의 학급 수와 편성 과목. 나이스 교육정보 개방 포털(학교기본정보, 학급정보, 시간표). Actions가 학기마다 새로 만듭니다."
+          gh release upload "$PROFILES_TAG" profiles.tar.gz --clobber
 
+  # ---- 배포: 릴리스의 학교 정보 + (없는 회원 학교만 나이스에서) → 화면 ----
   deploy:
-    needs: [update, profiles]
-    # 예약 실행은 학사일정을 받았거나(월요일) 학교 정보가 바뀌었을 때만 배포한다
-    if: always() && github.event_name != 'pull_request' && (needs.update.result == 'success' || needs.update.result == 'skipped') && (needs.profiles.result == 'success' || needs.profiles.result == 'skipped') && (github.event_name != 'schedule' || needs.update.outputs.ran == 'true' || needs.profiles.outputs.changed == 'true')
+    needs: [update, publish]
+    if: always() && github.event_name != 'pull_request' && (needs.update.result == 'success' || needs.update.result == 'skipped') && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       pages: write
       id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NEIS_API_KEY: ${{ secrets.NEIS_API_KEY }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -139,14 +186,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: 학교 정보 받기
+        run: gh release download "$PROFILES_TAG" -p profiles.tar.gz -O - | tar xz -C data || echo "학교 정보 릴리스 없음(전국 학교 정보를 한 번 실행해 주세요)"
+      - name: 전국 자료에 없는 회원 학교만 나이스에서 받기
+        run: python3 scripts/school_calendar.py profiles
       - run: python3 scripts/school_calendar.py derive && python3 scripts/school_calendar.py site --out _site
-      - uses: actions/upload-pages-artifact@v3
+      - name: 바뀐 것이 있는지 확인(매일 예약 실행은 회원 학교가 바뀌었을 때만 배포)
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" = "30 18 * * *" ] && [ "${{ needs.update.outputs.ran }}" != "true" ]; then
+            live="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/profiles/info.json"
+            if curl -fsS "$live" -o live.json && python3 -c "import json,sys;a={x['code'] for x in json.load(open('live.json'))};b={x['code'] for x in json.load(open('_site/data/profiles/info.json'))};sys.exit(0 if a==b else 1)"; then
+              echo "회원 학교 그대로 — 배포하지 않음"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+      - if: steps.gate.outputs.go == 'true'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: _site
       - id: deployment
+        if: steps.gate.outputs.go == 'true'
         uses: actions/deploy-pages@v4
         continue-on-error: true   # 가끔 올린 결과물을 바로 찾지 못하는 일시 오류가 난다. 잠시 뒤 한 번 더 시도한다
-      - if: steps.deployment.outcome == 'failure'
+      - if: steps.gate.outputs.go == 'true' && steps.deployment.outcome == 'failure'
         run: sleep 30
-      - if: steps.deployment.outcome == 'failure'
+      - if: steps.gate.outputs.go == 'true' && steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
