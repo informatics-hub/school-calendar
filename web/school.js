@@ -86,7 +86,7 @@
     try { code = await codeOf(q); if (code) [p, RULE] = await Promise.all([json(`data/profiles/${code}.json`), json("data/info-rule.json").catch(() => RULE)]); } catch (e) { /* 아래에서 안내 */ }
     if (!p) {
       body.innerHTML = `<header class="sc-head"><span class="sc-eyebrow">커뮤니티 학교</span><h2>${esc(q.name || "")}</h2><p class="sc-addr">${esc(q.region || "")}</p></header>`
-        + `<p class="sc-wait">이 학교의 학급 수와 정보 교육과정을 준비하고 있습니다. 커뮤니티 학교 정보는 나이스에서 매일 새벽에 새로 받으므로, 등록한 다음 날 새벽부터 볼 수 있습니다.</p>`;
+        + `<p class="sc-wait">이 학교의 학급 수와 정보 교육과정을 아직 받지 못했습니다. 전국 중·고등학교 정보는 학기마다 나이스에서 받고, 그 목록에 없는 학교는 등록한 다음 날 새벽에 따로 받습니다.</p>`;
       return;
     }
     const i = p.info || {}, tags = [i.found, i.coedu, i.type, i.track].filter(Boolean);
