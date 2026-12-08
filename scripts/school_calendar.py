@@ -584,10 +584,6 @@ def week_dates(monday: dt.date) -> tuple[str, str]:
     return monday.strftime("%Y%m%d"), (monday + dt.timedelta(days=4)).strftime("%Y%m%d")
 
 
-def next_monday(d0: dt.date) -> dt.date:
-    return d0 + dt.timedelta(days=(7 - d0.weekday()) % 7)
-
-
 def timetable_week(endpoint: str, office: str, code: str, year: int, sem: int, monday: dt.date) -> list[dict]:
     a, b = week_dates(monday)
     return neis_all(endpoint, {"ATPT_OFCDC_SC_CODE": office, "SD_SCHUL_CODE": code, "AY": year, "SEM": sem,
@@ -670,8 +666,9 @@ def build_profile(r: dict, year: int) -> dict:
     endpoint = "misTimetable" if r["course"] == "중학교" else "hisTimetable"
     t = today()
     cur = {}
-    for sem, start in ((1, dt.date(year, 3, 14)), (2, dt.date(year, 9, 14))):   # 학기마다 이 날 뒤 네 주에서 고른다
-        monday = next_monday(start)
+    # 학기 초 몇 주에서 고른다. 전국 수집(3월 14일, 8월 31일)을 하는 날까지 끝난 주만 쓴다.
+    for sem, start in ((1, dt.date(year, 3, 2)), (2, dt.date(year, 8, 10))):
+        monday = start - dt.timedelta(days=start.weekday())   # 그 날이 든 주의 월요일
         best = None   # 후보 네 주 가운데 수업이 다 차 있고 행사가 가장 적은 주
         for k in range(4):
             m = monday + dt.timedelta(days=7 * k)
